@@ -200,8 +200,17 @@ function matchToken(tok) {
   return hits.filter(h => { const k = h.source + h.term; if (seenK.has(k)) return false; seenK.add(k); return true; });
 }
 
-const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
-const gatewayUrl = uri => { const m = uri && uri.match(/(?:ipfs\/|ipfs:\/\/)([A-Za-z0-9]+)/); return m ? GATEWAY + m[1] : uri; };
+// IPFS gateways that allow browser requests from other sites, tried in order
+const GATEWAYS = ['https://ipfs.filebase.io/ipfs/', 'https://4everland.io/ipfs/'];
+const cidOf = uri => { const m = uri && uri.match(/(?:ipfs\/|ipfs:\/\/)([A-Za-z0-9]+)/); return m ? m[1] : null; };
+const gatewayUrl = (uri, i = 0) => { const c = cidOf(uri); return c ? GATEWAYS[i] + c : uri; };
+async function fetchMeta(uri) {
+  const tries = cidOf(uri) ? GATEWAYS.map((_, i) => gatewayUrl(uri, i)) : [uri];
+  for (const u of tries) {
+    try { const r = await fetch(u, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); } catch {}
+  }
+  throw new Error('no metadata');
+}
 function parseX(url) {
   const m = (url || '').match(/(?:twitter\.com|x\.com)\/([A-Za-z0-9_]{1,15})(?:\/status\/(\d+))?/i);
   if (!m || ['i','home','search','intent'].includes(m[1].toLowerCase())) return {};
@@ -216,7 +225,7 @@ let inflight = 0; const queue = [];
 function pumpQueue() {
   while (inflight < 6 && queue.length) {
     const tok = queue.shift(); inflight++;
-    fetch(gatewayUrl(tok.uri), { signal: AbortSignal.timeout(8000) }).then(r => r.json()).then(meta => {
+    fetchMeta(tok.uri).then(meta => {
       tok.description = String(meta.description || '').slice(0, 300);
       tok.image = meta.image ? gatewayUrl(meta.image) : null;
       tok.twitter = meta.twitter || null; tok.website = meta.website || null; tok.telegram = meta.telegram || null;
