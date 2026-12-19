@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Narrative Scanner</title>
+<meta name="description" content="Live scanner that matches new pump.fun tokens against trending coins, keywords and X accounts.">
+<style>
+  :root { --bg:#0d0f12; --panel:#15181d; --line:#252a31; --text:#e6e8eb; --dim:#8a919b; --green:#3ddc84; --amber:#f5b942; --blue:#5aa9ff; --pink:#ff6fae; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); display:inline-block; margin-right:6px; }
+  .dot.live { background:var(--green); }
+  .stat { color:var(--dim); }
+  main { display:grid; grid-template-columns: 1.3fr 1fr 320px; gap:12px; padding:12px; height:calc(100vh - 45px); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; min-height:0; }
+  section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0; padding:10px 12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .list { overflow-y:auto; flex:1; }
+  .side { overflow-y:auto; }
+  .side .block { border-bottom:1px solid var(--line); }
+  .side .block:last-child { border-bottom:0; }
+  .tok { display:flex; gap:10px; padding:9px 12px; border-bottom:1px solid var(--line); }
+  .tok.new { animation: flash 1.5s ease-out; }
+  @keyframes flash { from { background:#22301f; } to { background:transparent; } }
+  .tok img { width:38px; height:38px; border-radius:6px; object-fit:cover; background:#222; flex:none; }
+  .tok .body { min-width:0; flex:1; }
+  .tok .top { display:flex; gap:6px; align-items:baseline; }
+  .sym { font-weight:700; }
+  .name { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .age { margin-left:auto; color:var(--dim); font-size:11px; flex:none; }
+  .desc { color:var(--dim); font-size:12px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .links { margin-top:4px; display:flex; gap:10px; flex-wrap:wrap; font-size:12px; }
+  a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underline; }
+  .tags { display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; }
+  .tag { font-size:11px; padding:1px 6px; border-radius:4px; background:#1f2a1f; color:var(--green); }
+  .tag.google, .tag.google-news { background:#1d2636; color:var(--blue); }
+  .tag.coingecko { background:#2f2a1a; color:var(--amber); }
+  .tag.x-account, .tag.hot-tweet { background:#341d2a; color:var(--pink); }
+  .row { padding:6px 12px; display:flex; justify-content:space-between; gap:8px; }
+  .row .n { color:var(--dim); flex:none; }
+  .small { color:var(--dim); font-size:11px; padding:0 12px 8px; }
+  textarea { width:calc(100% - 24px); margin:8px 12px 4px; background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px; font:12px ui-monospace, monospace; resize:vertical; min-height:70px; }
+  button { margin:0 12px 10px; background:var(--green); color:#062; border:0; border-radius:6px; padding:5px 12px; font-weight:600; cursor:pointer; }
+  .empty { color:var(--dim); padding:20px 12px; text-align:center; }
+  .btns { display:flex; flex-direction:column; gap:4px; flex:none; }
+  .btn { margin:0; display:block; text-align:center; min-width:64px; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:700; border:0; cursor:pointer; text-decoration:none !important; }
+  .btn.axiom { background:#f2f2f2; color:#000; }
+  .btn.fomo { background:#ff5ca8; color:#fff; }
+  #picker { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; padding:24px; text-align:center; }
+  #picker h2 { font-size:clamp(28px,5vw,44px); line-height:1.05; margin:0; }
+  #picker p { color:var(--dim); margin:0; font-size:16px; max-width:460px; }
+  #picker .choices { display:flex; gap:16px; flex-wrap:wrap; justify-content:center; }
+  #picker .choice { width:min(240px,80vw); padding:26px 20px; border-radius:14px; font-size:26px; font-weight:800; border:0; cursor:pointer; transition:transform .12s; }
+  #picker .choice:hover, #picker .choice:focus-visible { transform:translateY(-3px); outline:3px solid var(--blue); outline-offset:3px; }
+  #picker .choice small { display:block; font-size:13px; font-weight:500; margin-top:6px; opacity:.75; }
+  #picker .choice.axiom { background:#f2f2f2; color:#000; }
+  #picker .choice.fomo { background:#ff5ca8; color:#fff; }
+  #picker[hidden] { display:none; }
+  body.picking main, body.picking header { visibility:hidden; }
+  header { flex-wrap:wrap; row-gap:6px; }
+  header h1 { white-space:nowrap; }
+  .site { flex:none; display:flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .site button { margin:0; border-radius:0; background:transparent; color:var(--dim); padding:4px 10px; font-size:12px; }
+  .site button.on.axiom { background:#f2f2f2; color:#000; }
+  .site button.on.fomo { background:#ff5ca8; color:#fff; }
+  @media (prefers-reduced-motion: reduce) { #picker .choice { transition:none; } }
+  .btn.copy { background:#2a3038; color:var(--text); font-weight:600; }
+  label.f { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:4px; }
+  @media (max-width: 700px) { header .stat:last-child { display:none; } }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; height:auto; } .list { max-height:60vh; } }
+</style>
+</head>
+<body class="picking">
+<div id="picker">
+  <h2>Where do you trade?</h2>
+  <p>Pick a site. Every new coin will get a button that opens it there. You can switch any time.</p>
+  <div class="choices">
+    <button class="choice axiom" data-site="axiom">Axiom<small>axiom.trade</small></button>
+    <button class="choice fomo" data-site="fomo">Fomo<small>fomo.family</small></button>
+  </div>
+</div>
+<header>
+  <h1>Narrative Scanner</h1>
+  <span class="site" title="Which site the coin buttons open"><button class="axiom" data-site="axiom">Axiom</button><button class="fomo" data-site="fomo">Fomo</button></span>
+  <span><span class="dot" id="dot"></span><span id="status">connecting…</span></span>
+  <span class="stat" id="counts"></span>
+  <span class="stat" style="margin-left:auto">pump.fun live + CoinGecko + X links. Runs in your browser. Info only, not financial advice.</span>
+</header>
+<main>
+  <section>
+    <h2><span>🎯 Matches</span><label class="f"><input type="checkbox" id="sound"> sound</label></h2>
+    <div class="list" id="matches"><div class="empty">Waiting for a new token that matches a trend, keyword or watched account…</div></div>
+  </section>
+  <section>
+    <h2><span>New pairs (all)</span><label class="f"><input type="checkbox" id="onlyX"> only with X link</label></h2>
+    <div class="list" id="feed"></div>
+  </section>
+  <section class="side">
+    <div class="block">
+      <h2><span>🔥 Hot tweets</span><span>tokens launched from it</span></h2>
+      <div id="tweets"><div class="empty">No tweet launched more than once yet</div></div>
+    </div>
+    <div class="block">
+      <h2>Watched X accounts</h2>
+      <div class="small" style="padding-top:8px">Alerts when a new token links to one of these accounts. One per line. Saved in your browser only.</div>
+      <textarea id="accounts"></textarea>
+      <h2 style="border-top:1px solid var(--line)">My keywords</h2>
+      <textarea id="keywords"></textarea>
+      <button id="save">Save</button>
+    </div>
+    <div class="block">
+      <h2><span>CoinGecko trending</span><span id="tupd"></span></h2>
+      <div id="cg"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : null;
+const ago = t => { const s = Math.floor((Date.now() - t) / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s/60) + 'm' : Math.floor(s/3600) + 'h'; };
+let tokens = [], seen = 0, matched = 0, site = 'axiom';
+
+function tokHtml(t, fresh) {
+  const buttons = `<div class="btns">
+    ${site === 'fomo'
+      ? `<a class="btn fomo" href="https://fomo.family/tokens/solana/${esc(t.mint)}" target="_blank">Fomo</a>`
+      : `<a class="btn axiom" href="https://axiom.trade/meme/${esc(t.pair || t.mint)}" target="_blank">Axiom</a>`}
+    <button class="btn copy" data-mint="${esc(t.mint)}">Copy CA</button></div>`;
+  const links = [
+    `<a href="https://pump.fun/coin/${esc(t.mint)}" target="_blank">pump.fun</a>`,
+    `<a href="https://dexscreener.com/solana/${esc(t.mint)}" target="_blank">dexscreener</a>`,
+    safeUrl(t.tweetUrl) ? `<a href="${esc(t.tweetUrl)}" target="_blank">🐦 tweet</a>` : safeUrl(t.twitter) ? `<a href="${esc(t.twitter)}" target="_blank">🐦 ${t.twitterHandle ? '@' + esc(t.twitterHandle) : 'X'}</a>` : '',
+    safeUrl(t.website) ? `<a href="${esc(t.website)}" target="_blank">site</a>` : '',
+    safeUrl(t.telegram) ? `<a href="${esc(t.telegram)}" target="_blank">tg</a>` : '',
+  ].filter(Boolean).join('');
+  const tags = (t.matches || []).map(m => `<span class="tag ${esc(m.source)}">${esc(m.source)}: ${esc(m.term)}</span>`).join('');
+  return `<div class="tok${fresh ? ' new' : ''}">
+    ${safeUrl(t.image) ? `<img loading="lazy" src="${esc(t.image)}" alt="">` : '<img alt="">'}
+    <div class="body">
+      <div class="top"><span class="sym">$${esc(t.symbol)}</span><span class="name">${esc(t.name)}</span><span class="age" data-t="${t.time}">${ago(t.time)}</span></div>
+      ${t.description ? `<div class="desc">${esc(t.description)}</div>` : ''}
+      ${tags ? `<div class="tags">${tags}</div>` : ''}
+      <div class="links">${links}</div>
+    </div>${buttons}</div>`;
+}
+
+function renderFeed() {
+  const list = $('onlyX').checked ? tokens.filter(t => t.twitter) : tokens;
+  $('feed').innerHTML = list.slice(0, 120).map(t => tokHtml(t)).join('') || '<div class="empty">Waiting for launches…</div>';
+}
+function renderMatches(freshMint) {
+  const m = tokens.filter(t => t.matches && t.matches.length);
+  $('matches').innerHTML = m.slice(0, 100).map(t => tokHtml(t, t.mint === freshMint)).join('') || '<div class="empty">Waiting for a new token that matches a trend, keyword or watched account…</div>';
+}
+function renderCounts() { $('counts').textContent = `${seen} tokens seen · ${matched} matches`; }
+function renderTrends(tr) {
+  $('cg').innerHTML = (tr.coingecko || []).map(c => `<div class="row"><span>${esc(c.name)}</span><span class="n">${esc(c.symbol)}</span></div>`).join('') || '<div class="empty">loading…</div>';
+  if (tr.updated) $('tupd').textContent = 'updated ' + new Date(tr.updated).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+function renderTweets(list) {
+  $('tweets').innerHTML = list.map(c => `<div class="row"><span><a href="${esc(c.url)}" target="_blank">@${esc(c.handle)}</a> <span class="n">${c.tokens.map(s => '$' + esc(s)).join(' ')}</span></span><span class="n">×${c.count}</span></div>`).join('') || '<div class="empty">No tweet launched more than once yet</div>';
+}
+function setStatus(s) { $('status').textContent = s === 'live' ? 'pump.fun live' : s; $('dot').className = 'dot' + (s === 'live' ? ' live' : ''); }
+function fillSettings(s) { $('accounts').value = s.accounts.join('\n'); $('keywords').value = s.keywords.join('\n'); }
+
+function beep() {
+  if (!$('sound').checked) return;
+  const a = new AudioContext(), o = a.createOscillator(), g = a.createGain();
+  o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.12);
+}
+
+
+// ---------- engine (runs in the viewer's browser) ----------
+const DEFAULTS = { keywords: ['christmas','santa','grinch','trump','elon','grok','openai','claude'], accounts: ['elonmusk','realDonaldTrump','cz_binance','VitalikButerin','saylor'] };
+let settings = DEFAULTS;
+try { const s = JSON.parse(localStorage.getItem('scanner-settings')); if (s && Array.isArray(s.keywords)) settings = s; } catch {}
+const trends = { coingecko: [], updated: null };
+const tweetCounts = new Map();
+const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const STOP = new Set(['coin','token','the','sol','solana','pump','meme','inu','official','news','today','live','game','2026']);
+
+function matchToken(tok) {
+  const name = norm(tok.name), sym = norm(tok.symbol);
+  const words = new Set(`${tok.name} ${tok.symbol}`.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w)));
+  const terms = [...settings.keywords.map(k => ({ term: k, source: 'keyword' })),
+    ...trends.coingecko.flatMap(c => [{ term: c.name, source: 'coingecko' }, { term: c.symbol, source: 'coingecko', sym: true }])];
+  const hits = [];
+  for (const t of terms) {
+    const n = norm(t.term);
+    if (!n || n.length < 3 || STOP.has(n)) continue;
+    const hit = (n.length <= 3 || t.sym) ? (sym === n || words.has(n)) : (name.includes(n) || sym === n || (name.length >= 5 && n.includes(name)));
+    if (hit) hits.push({ source: t.source, term: t.term });
+  }
+  if (tok.twitterHandle && settings.accounts.some(a => norm(a) === norm(tok.twitterHandle))) hits.push({ source: 'x-account', term: '@' + tok.twitterHandle });
+  if (tok.tweetUrl) { const c = tweetCounts.get(tok.tweetUrl); if (c && c.count >= 3) hits.push({ source: 'hot-tweet', term: `${c.count} tokens from this tweet` }); }
+  const seenK = new Set();
+  return hits.filter(h => { const k = h.source + h.term; if (seenK.has(k)) return false; seenK.add(k); return true; });
+}
+
+const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
+const gatewayUrl = uri => { const m = uri && uri.match(/(?:ipfs\/|ipfs:\/\/)([A-Za-z0-9]+)/); return m ? GATEWAY + m[1] : uri; };
+function parseX(url) {
+  const m = (url || '').match(/(?:twitter\.com|x\.com)\/([A-Za-z0-9_]{1,15})(?:\/status\/(\d+))?/i);
+  if (!m || ['i','home','search','intent'].includes(m[1].toLowerCase())) return {};
+  return { handle: m[1], tweetUrl: m[2] ? `https://x.com/${m[1]}/status/${m[2]}` : null };
+}
+function hotTweets() {
+  const cutoff = Date.now() - 6 * 3600e3;
+  return [...tweetCounts.values()].filter(c => c.last > cutoff && c.count >= 2).sort((a, b) => b.count - a.count).slice(0, 15);
+}
+
+let inflight = 0; const queue = [];
+function pumpQueue() {
+  while (inflight < 6 && queue.length) {
+    const tok = queue.shift(); inflight++;
+    fetch(gatewayUrl(tok.uri), { signal: AbortSignal.timeout(8000) }).then(r => r.json()).then(meta => {
+      tok.description = String(meta.description || '').slice(0, 300);
+      tok.image = meta.image ? gatewayUrl(meta.image) : null;
+      tok.twitter = meta.twitter || null; tok.website = meta.website || null; tok.telegram = meta.telegram || null;
+      const x = parseX(tok.twitter); tok.twitterHandle = x.handle || null; tok.tweetUrl = x.tweetUrl || null;
+      if (tok.tweetUrl) {
+        const c = tweetCounts.get(tok.tweetUrl) || { url: tok.tweetUrl, handle: x.handle, count: 0, tokens: [] };
+        c.count++; c.tokens.unshift(tok.symbol); c.tokens = c.tokens.slice(0, 8); c.last = Date.now();
+        tweetCounts.set(tok.tweetUrl, c); renderTweets(hotTweets());
+      }
+    }).catch(() => {}).finally(() => {
+      tok.matches = matchToken(tok);
+      onToken(tok);
+      inflight--; pumpQueue();
+    });
+  }
+}
+
+function onToken(t) {
+  tokens.unshift(t); if (tokens.length > 300) tokens.pop();
+  seen++; renderFeed();
+  if (t.matches.length) { matched++; renderMatches(t.mint); beep(); }
+  renderCounts();
+}
+
+function connectPump() {
+  const ws = new WebSocket('wss://pumpportal.fun/api/data');
+  ws.onopen = () => { setStatus('live'); ws.send(JSON.stringify({ method: 'subscribeNewToken' })); };
+  ws.onmessage = e => {
+    let d; try { d = JSON.parse(e.data); } catch { return; }
+    if (d.txType !== 'create' || !d.mint) return;
+    queue.push({ mint: d.mint, pair: d.bondingCurveKey || d.mint, name: d.name || '?', symbol: d.symbol || '?', uri: d.uri, time: Date.now(), matches: [] });
+    pumpQueue();
+  };
+  ws.onclose = () => { setStatus('reconnecting…'); setTimeout(connectPump, 3000); };
+  ws.onerror = () => { try { ws.close(); } catch {} };
+}
+
+async function refreshTrends() {
+  try {
+    const j = await (await fetch('https://api.coingecko.com/api/v3/search/trending', { signal: AbortSignal.timeout(10000) })).json();
+    trends.coingecko = (j.coins || []).map(c => ({ name: c.item.name, symbol: c.item.symbol }));
+    trends.updated = Date.now();
+  } catch {}
+  renderTrends(trends);
+}
+
+$('onlyX').onchange = renderFeed;
+function pickSite(x) {
+  site = x;
+  document.body.classList.remove('picking');
+  $('picker').hidden = true;
+  document.querySelectorAll('.site button').forEach(b => b.classList.toggle('on', b.dataset.site === site));
+  renderFeed(); renderMatches();
+}
+document.querySelectorAll('[data-site]').forEach(b => b.onclick = () => pickSite(b.dataset.site));
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.btn.copy'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.mint); b.textContent = 'Copied ✓'; } catch { b.textContent = b.dataset.mint.slice(0, 6) + '…'; }
+  setTimeout(() => b.textContent = 'Copy CA', 1200);
+});
+$('save').onclick = () => {
+  const lines = id => [...new Set($(id).value.split('\n').map(s => s.trim().replace(/^@/, '')).filter(s => s && s.length <= 40))].slice(0, 200);
+  settings = { accounts: lines('accounts'), keywords: lines('keywords') };
+  try { localStorage.setItem('scanner-settings', JSON.stringify(settings)); } catch {}
+  fillSettings(settings);
+  $('save').textContent = 'Saved ✓'; setTimeout(() => $('save').textContent = 'Save', 1200);
+};
+setInterval(() => document.querySelectorAll('.age').forEach(el => el.textContent = ago(+el.dataset.t)), 5000);
+
+fillSettings(settings); renderFeed(); renderMatches(); renderCounts(); renderTweets([]);
+refreshTrends(); setInterval(refreshTrends, 5 * 60e3);
+connectPump();
+</script>
+</body>
+</html>
