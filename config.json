@@ -1,0 +1,10 @@
+{
+  "title": "Sonder's Narrative Reader",
+  "question": "Where do you trade?",
+  "subtitle": "Pick a site. Every new coin will get a button that opens it there. You can switch any time.",
+  "titleColorFrom": "#ffffff",
+  "titleColorTo": "#ff5ca8",
+  "backgroundColor": "#0d0f12",
+  "fadeSeconds": 0.9,
+  "fadeDelaySeconds": 0.3
+}

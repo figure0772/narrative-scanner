@@ -50,11 +50,12 @@
   .btn.fomo { background:#ff5ca8; color:#fff; }
   #picker { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; padding:24px; text-align:center; }
   #picker .brand { font-size:clamp(34px,7vw,64px); font-weight:800; line-height:1.05; margin:0; letter-spacing:-.02em;
-    background:linear-gradient(90deg,#fff,#ff5ca8); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  #picker > * { opacity:0; animation:fadeUp .9s ease-out forwards; }
-  #picker > :nth-child(2) { animation-delay:.6s; }
-  #picker > :nth-child(3) { animation-delay:.9s; }
-  #picker > :nth-child(4) { animation-delay:1.2s; }
+    background:linear-gradient(90deg,var(--t1,#fff),var(--t2,#ff5ca8)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #picker > * { opacity:0; }
+  #picker.go > * { animation:fadeUp var(--fade,.9s) ease-out forwards; }
+  #picker.go > :nth-child(2) { animation-delay:calc(var(--gap,.3s) * 2); }
+  #picker.go > :nth-child(3) { animation-delay:calc(var(--gap,.3s) * 3); }
+  #picker.go > :nth-child(4) { animation-delay:calc(var(--gap,.3s) * 4); }
   @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
   @media (prefers-reduced-motion: reduce) { #picker > * { animation:none; opacity:1; } }
   #picker h2 { font-size:clamp(28px,5vw,44px); line-height:1.05; margin:0; }
@@ -82,16 +83,16 @@
 </head>
 <body class="picking">
 <div id="picker">
-  <h1 class="brand">Sonder's Narrative Reader</h1>
-  <h2>Where do you trade?</h2>
-  <p>Pick a site. Every new coin will get a button that opens it there. You can switch any time.</p>
+  <h1 class="brand" id="introTitle">Sonder's Narrative Reader</h1>
+  <h2 id="introQuestion">Where do you trade?</h2>
+  <p id="introSub">Pick a site. Every new coin will get a button that opens it there. You can switch any time.</p>
   <div class="choices">
     <button class="choice axiom" data-site="axiom">Axiom<small>axiom.trade</small></button>
     <button class="choice fomo" data-site="fomo">Fomo<small>fomo.family</small></button>
   </div>
 </div>
 <header>
-  <h1>Sonder's Narrative Reader</h1>
+  <h1 id="headTitle">Sonder's Narrative Reader</h1>
   <span class="site" title="Which site the coin buttons open"><button class="axiom" data-site="axiom">Axiom</button><button class="fomo" data-site="fomo">Fomo</button></span>
   <span><span class="dot" id="dot"></span><span id="status">connecting…</span></span>
   <span class="stat" id="counts"></span>
@@ -303,6 +304,26 @@ $('save').onclick = () => {
   $('save').textContent = 'Saved ✓'; setTimeout(() => $('save').textContent = 'Save', 1200);
 };
 setInterval(() => document.querySelectorAll('.age').forEach(el => el.textContent = ago(+el.dataset.t)), 5000);
+
+
+// ---------- intro settings from config.json (edit that file on GitHub) ----------
+(async () => {
+  const pk = $('picker');
+  const isColor = c => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c);
+  const num = (n, lo, hi) => typeof n === 'number' && n >= lo && n <= hi;
+  try {
+    const c = await (await fetch('config.json', { cache: 'no-store', signal: AbortSignal.timeout(1500) })).json();
+    const text = (id, v) => { if (typeof v === 'string' && v.trim()) $(id).textContent = v.slice(0, 200); };
+    text('introTitle', c.title); text('headTitle', c.title); text('introQuestion', c.question); text('introSub', c.subtitle);
+    if (typeof c.title === 'string' && c.title.trim()) document.title = c.title.slice(0, 200);
+    if (isColor(c.titleColorFrom)) pk.style.setProperty('--t1', c.titleColorFrom);
+    if (isColor(c.titleColorTo)) pk.style.setProperty('--t2', c.titleColorTo);
+    if (isColor(c.backgroundColor)) pk.style.background = c.backgroundColor;
+    if (num(c.fadeSeconds, 0, 10)) pk.style.setProperty('--fade', c.fadeSeconds + 's');
+    if (num(c.fadeDelaySeconds, 0, 5)) pk.style.setProperty('--gap', c.fadeDelaySeconds + 's');
+  } catch {}
+  pk.classList.add('go');
+})();
 
 fillSettings(settings); renderFeed(); renderMatches(); renderCounts(); renderTweets([]);
 refreshTrends(); setInterval(refreshTrends, 5 * 60e3);
