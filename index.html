@@ -72,6 +72,25 @@
   #detail .actions a.axiom { background:#f2f2f2; color:#000; } #detail .actions a.fomo { background:#ff5ca8; color:#fff; }
   #detail .loading { color:var(--dim); font-size:13px; }
   .up { color:var(--green); } .down { color:#ff6b6b; }
+  #news { position:fixed; right:16px; bottom:16px; z-index:15; width:min(380px, calc(100vw - 24px)); background:#12151a; border:1px solid #2f3742; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,.55); display:flex; flex-direction:column; max-height:min(560px, 60vh); }
+  #news .nhead { display:flex; align-items:center; gap:8px; padding:10px 12px; cursor:pointer; user-select:none; border-bottom:1px solid var(--line); }
+  #news .nhead b { font-size:14px; flex:1; }
+  #news .nhead .badge { background:#ff4d6d; color:#fff; font-size:11px; font-weight:700; border-radius:10px; padding:1px 7px; }
+  #news .nhead .badge:empty { display:none; }
+  #news .toggle { margin:0; background:#2a3038; color:var(--text); width:30px; height:30px; padding:0; font-size:14px; }
+  #news.min .nbody { display:none; } #news.min .nhead { border-bottom:0; }
+  #news .nbody { display:flex; flex-direction:column; min-height:0; }
+  #news .chips { display:flex; gap:6px; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--line); }
+  #news .chip { margin:0; background:#1d222a; color:var(--dim); border:1px solid var(--line); border-radius:14px; padding:4px 10px; font-size:12px; font-weight:600; }
+  #news .chip.on { background:var(--text); color:#000; border-color:var(--text); }
+  #news .nlist { overflow-y:auto; flex:1; }
+  #news .item { display:block; padding:9px 12px; border-bottom:1px solid var(--line); color:var(--text); text-decoration:none; }
+  #news .item:hover { background:#1a1f26; text-decoration:none; }
+  #news .item .t { font-size:13px; line-height:1.35; }
+  #news .item .m { font-size:11px; color:var(--dim); margin-top:3px; }
+  #news .item.fresh .t::before { content:'NEW '; color:#ff4d6d; font-weight:800; font-size:11px; }
+  #news .foot { font-size:11px; color:var(--dim); padding:6px 12px; }
+  body.picking #news { display:none; }
   .row { padding:6px 12px; display:flex; justify-content:space-between; gap:8px; }
   .row .n { color:var(--dim); flex:none; }
   .small { color:var(--dim); font-size:11px; padding:0 12px 8px; }
@@ -165,6 +184,17 @@
     </div>
   </section>
 </main>
+<div id="news">
+  <div class="nhead" id="newsHead" role="button" tabindex="0" aria-expanded="true">
+    <b>📰 Memecoin news</b><span class="badge" id="newsBadge"></span>
+    <button class="toggle" id="newsToggle" aria-label="Minimize news">–</button>
+  </div>
+  <div class="nbody">
+    <div class="chips" id="newsChips"></div>
+    <div class="nlist" id="newsList"><div class="empty">Loading news…</div></div>
+    <div class="foot" id="newsFoot">News from Google News, Cointelegraph, Decrypt and CoinDesk. Refreshes every 10 min.</div>
+  </div>
+</div>
 <div id="detail" hidden><div class="card" role="dialog" aria-modal="true" aria-label="Coin details">
   <button class="close" id="detailClose" aria-label="Close">✕</button>
   <div id="detailBody"></div>
@@ -462,6 +492,80 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.detail) { e.preventDefault(); openDetail(e.target.dataset.detail); }
 });
 $('rugs').addEventListener('click', e => { const c = e.target.closest('[data-detail]'); if (c) openDetail(c.dataset.detail); });
+
+
+// ---------- floating memecoin news box ----------
+const NEWS_FEEDS = [
+  { name: 'Google News', url: 'https://news.google.com/rss/search?q=memecoin+OR+%22meme+coin%22+when:2d&hl=en-US&gl=US&ceid=US:en', all: true },
+  { name: 'Google News', url: 'https://news.google.com/rss/search?q=%22trump+coin%22+OR+%22%24TRUMP%22+OR+%22trump+memecoin%22+when:3d&hl=en-US&gl=US&ceid=US:en', all: true },
+  { name: 'Google News', url: 'https://news.google.com/rss/search?q=pump.fun+OR+%22solana+memecoin%22+when:3d&hl=en-US&gl=US&ceid=US:en', all: true },
+  { name: 'Cointelegraph', url: 'https://cointelegraph.com/rss' },
+  { name: 'Decrypt', url: 'https://decrypt.co/feed' },
+  { name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/' },
+];
+const TRUMP_CRYPTO = t => /trump|melania/i.test(t) && /crypto|token|meme|\$trump|trump coin|wlfi|world liberty|solana|blockchain|bitcoin/i.test(t);
+const decodeHtml = s => { const d = document.createElement('textarea'); d.innerHTML = s; return d.value; };
+const MEME_WORDS = /meme ?coins?|memecoins?|\$trump|doge|shib|pepe|bonk|\bwif\b|dogwifhat|fartcoin|pump\.?fun|pengu|popcat|floki|brett|spx6900|letsbonk|moonshot/i;
+const NEWS_TOPICS = [
+  { id: 'all', label: 'All', re: /./ },
+  { id: 'trump', label: 'Trump', re: /trump|melania|\$trump|white house/i },
+  { id: 'sol', label: 'Solana / pump.fun', re: /solana|pump\.?fun|bonk|\bwif\b|dogwifhat|fartcoin|letsbonk/i },
+  { id: 'dog', label: 'Doge / Shib / Pepe', re: /doge|shib|pepe|floki/i },
+  { id: 'x', label: 'X posts', x: true },
+];
+let newsTopic = 'all', newsItems = [], newsSeen = new Set(), newsFirst = true, newsUnread = 0;
+try { newsSeen = new Set(JSON.parse(localStorage.getItem('news-seen') || '[]')); } catch {}
+const newsKey = it => it.link || it.title;
+const cleanTitle = (t, src) => src === 'Google News' ? t.replace(/\s+-\s+[^-]+$/, '') : t;
+const newsSource = (it, f) => f.name === 'Google News' ? ((it.title.match(/\s-\s([^-]+)$/) || [])[1] || 'Google News') : f.name;
+
+async function loadNews() {
+  const got = await Promise.allSettled(NEWS_FEEDS.map(f =>
+    fetch('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(f.url), { signal: AbortSignal.timeout(12000) })
+      .then(r => r.json()).then(j => (j.items || []).map(it => ({ ...it, _f: f })))));
+  const all = got.flatMap(g => g.status === 'fulfilled' ? g.value : [])
+    .filter(it => it.title && safeUrl(it.link) && (MEME_WORDS.test(it.title) || TRUMP_CRYPTO(it.title)) && !/price today|live price|price prediction|prices today|referral|promo code|cfd/i.test(it.title))
+    .map(it => ({ title: decodeHtml(cleanTitle(it.title, it._f.name)), link: it.link, source: newsSource(it, it._f), time: Date.parse((it.pubDate || '').replace(' ', 'T') + 'Z') || Date.now() }));
+  const byKey = new Map(); for (const it of all) { const k = it.title.toLowerCase().slice(0, 80); if (!byKey.has(k)) byKey.set(k, it); }
+  const fresh = [...byKey.values()].sort((a, b) => b.time - a.time).slice(0, 80);
+  if (!fresh.length) { if (!newsItems.length) $('newsList').innerHTML = '<div class="empty">Couldn\'t load news right now. Trying again in 10 min.</div>'; return; }
+  const before = new Set(newsItems.map(newsKey));
+  fresh.forEach(it => { it.isNew = !newsFirst && !before.has(newsKey(it)); if (it.isNew && $('news').classList.contains('min')) newsUnread++; });
+  newsItems = fresh; newsFirst = false;
+  $('newsFoot').textContent = `${newsItems.length} memecoin stories · updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · refreshes every 10 min`;
+  renderNews();
+}
+function renderNews() {
+  $('newsChips').innerHTML = NEWS_TOPICS.map(t => `<button class="chip${t.id === newsTopic ? ' on' : ''}" data-topic="${t.id}">${t.label}</button>`).join('');
+  $('newsBadge').textContent = newsUnread ? newsUnread : '';
+  const topic = NEWS_TOPICS.find(t => t.id === newsTopic);
+  if (topic.x) {
+    const xs = tokens.filter(t => safeUrl(t.tweetUrl || t.twitter)).slice(0, 60);
+    $('newsList').innerHTML = xs.map(t => `<a class="item" href="${esc(t.tweetUrl || t.twitter)}" target="_blank" rel="noopener">
+        <div class="t">${t.twitterHandle ? '@' + esc(t.twitterHandle) : 'X link'} → new coin $${esc(t.symbol)}</div>
+        <div class="m">${t.tweetUrl ? 'tweet' : 'profile'} · ${ago(t.time)} ago${(tweetCounts.get(t.tweetUrl)?.count || 0) > 1 ? ` · ${tweetCounts.get(t.tweetUrl).count} coins from this tweet` : ''}</div></a>`).join('')
+      || '<div class="empty">No coins with X links yet. These are the tweets new coins launch from, live.</div>';
+    return;
+  }
+  const list = newsItems.filter(it => topic.re.test(it.title));
+  $('newsList').innerHTML = list.map(it => `<a class="item${it.isNew ? ' fresh' : ''}" href="${esc(it.link)}" target="_blank" rel="noopener">
+      <div class="t">${esc(it.title)}</div><div class="m">${esc(it.source)} · ${ago(it.time)} ago</div></a>`).join('')
+    || `<div class="empty">No ${esc(topic.label)} stories right now</div>`;
+}
+function setNewsMin(min) {
+  $('news').classList.toggle('min', min);
+  $('newsToggle').textContent = min ? '+' : '–';
+  $('newsToggle').setAttribute('aria-label', min ? 'Open news' : 'Minimize news');
+  $('newsHead').setAttribute('aria-expanded', String(!min));
+  if (!min) { newsUnread = 0; renderNews(); }
+  try { localStorage.setItem('news-min', min ? '1' : ''); } catch {}
+}
+$('newsHead').addEventListener('click', e => { setNewsMin(!$('news').classList.contains('min')); });
+$('newsHead').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNewsMin(!$('news').classList.contains('min')); } });
+$('newsChips').addEventListener('click', e => { const c = e.target.closest('[data-topic]'); if (c) { newsTopic = c.dataset.topic; renderNews(); } });
+try { if (localStorage.getItem('news-min')) setNewsMin(true); else if (innerWidth < 700) setNewsMin(true); } catch {}
+renderNews(); loadNews(); setInterval(loadNews, 10 * 60e3);
+setInterval(() => { if (newsTopic === 'x' && !$('news').classList.contains('min')) renderNews(); }, 15e3);
 
 let rugTimer = null;
 function rugChanged() {
