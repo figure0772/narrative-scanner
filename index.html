@@ -111,6 +111,14 @@
   #news .livedot { width:8px; height:8px; border-radius:50%; background:#ff4d6d; display:inline-block; animation:pulse 1.4s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
   @media (prefers-reduced-motion: reduce) { #news .livedot, #news .post.fresh { animation:none; } }
+  #news .tw { padding:10px 12px; border-bottom:1px solid var(--line); }
+  #news .tw .twc { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; color:var(--dim); margin-bottom:6px; }
+  #news .tw .twc .coin { background:#1f2a1f; color:var(--green); border-radius:4px; padding:1px 6px; font-weight:700; }
+  #news .tw .twc .cnt { background:#341d2a; color:var(--pink); border-radius:4px; padding:1px 6px; font-weight:700; }
+  #news .tw.fresh .twc::before { content:'NEW'; color:#ff4d6d; font-weight:800; font-size:11px; }
+  #news .tw .embed { min-height:80px; }
+  #news .tw .embed .ph { color:var(--dim); font-size:12px; padding:20px 0; text-align:center; border:1px dashed var(--line); border-radius:10px; }
+  #news .tw .embed iframe { max-width:100% !important; }
   #news .foot { font-size:11px; color:var(--dim); padding:6px 12px; }
   body.picking #news { display:none; }
   .row { padding:6px 12px; display:flex; justify-content:space-between; gap:8px; }
@@ -208,13 +216,14 @@
 </main>
 <div id="news">
   <div class="nhead" id="newsHead" role="button" tabindex="0" aria-expanded="true">
-    <span class="grip" aria-hidden="true">⋮⋮</span><span class="livedot" aria-hidden="true"></span><b>Memecoin live</b><span class="badge" id="newsBadge"></span>
+    <span class="grip" aria-hidden="true">⋮⋮</span><span class="livedot" aria-hidden="true"></span><b>𝕏 Memecoin live</b><span class="badge" id="newsBadge"></span>
     <button class="toggle" id="newsToggle" aria-label="Minimize news">–</button>
   </div>
   <div class="nbody">
     <div class="tabs" id="newsTabs"></div>
     <div class="chips" id="newsChips"></div>
-    <div class="nlist" id="newsList"><div class="empty">Loading news…</div></div>
+    <div class="nlist" id="tweetList"></div>
+    <div class="nlist" id="newsList" hidden><div class="empty">Loading news…</div></div>
     <div class="foot" id="newsFoot">Loading…</div>
   </div>
 </div>
@@ -356,6 +365,7 @@ function pumpQueue() {
         const c = tweetCounts.get(tok.tweetUrl) || { url: tok.tweetUrl, handle: x.handle, count: 0, tokens: [] };
         c.count++; c.tokens.unshift(tok.symbol); c.tokens = c.tokens.slice(0, 8); c.last = Date.now();
         tweetCounts.set(tok.tweetUrl, c); renderTweets(hotTweets());
+        if (typeof onCoinTweet === 'function') onCoinTweet(tok);
       }
     }).catch(() => { tok.metaFailed = true; }).finally(() => {
       tok.matches = matchToken(tok);
@@ -540,8 +550,8 @@ const FRESH_MS = 24 * 3600e3;
 const isFresh = t => t > Date.now() - FRESH_MS && t < Date.now() + 5 * 60e3;
 const oldYear = text => (text.match(/\b20\d\d\b/g) || []).some(y => +y < new Date().getFullYear());
 const todayLabel = () => new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-const NEWS_TABS = [ { id: 'live', label: '🔴 Live posts' }, { id: 'news', label: '📰 News' }, { id: 'x', label: '𝕏 Coin tweets' } ];
-let newsTab = 'live', newsTopic = 'all', newsItems = [], newsFirst = true, newsUnread = 0, newsUpdated = null;
+const NEWS_TABS = [ { id: 'x', label: '𝕏 Live tweets' }, { id: 'news', label: '📰 News' } ];
+let newsTab = 'x', newsTopic = 'all', newsItems = [], newsFirst = true, newsUnread = 0, newsUpdated = null;
 const newsKey = it => it.link || it.title;
 const cleanTitle = (t, src) => src === 'Google News' ? t.replace(/\s+-\s+[^-]+$/, '') : t;
 const newsSource = (it, f) => f.name === 'Google News' ? ((it.title.match(/\s-\s([^-]+)$/) || [])[1] || 'Google News') : f.name;
@@ -563,80 +573,79 @@ async function loadNews() {
   if (newsTab === 'news') renderNews();
 }
 
-// ---- live posts (Bluesky public search: free, no login, newest first) ----
-const LIVE_QUERIES = ['memecoin', '"meme coin"', 'memecoins', 'pump.fun', '"trump coin"', '$TRUMP crypto', '"solana meme"', 'pumpfun'];
-const SPAM = /giveaway|airdrop claim|dm me|whatsapp|telegram\.me\/|join my|free money|guaranteed|100x gem|follow back|onlyfans|\bnsfw\b|signals? group/i;
-let livePosts = [], liveSeen = new Set(), liveFirst = true, liveUpdated = null, liveErr = false;
-const rkey = uri => (uri || '').split('/').pop();
-async function loadLive() {
-  const got = await Promise.allSettled(LIVE_QUERIES.map(q =>
-    fetch('https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?sort=latest&limit=30&q=' + encodeURIComponent(q), { signal: AbortSignal.timeout(10000) })
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => j.posts || [])));
-  const ok = got.some(g => g.status === 'fulfilled');
-  liveErr = !ok;
-  const posts = got.flatMap(g => g.status === 'fulfilled' ? g.value : []);
-  const byUri = new Map(livePosts.map(p => [p.uri, p]));
-  const perAuthor = new Map(), texts = new Set();
-  for (const p of posts) {
-    if (byUri.has(p.uri)) continue;
-    const text = String(p.record?.text || '');
-    const time = Date.parse(p.record?.createdAt || p.indexedAt) || 0;
-    if (!text || !isFresh(time) || oldYear(text)) continue;
-    if (!(MEME_WORDS.test(text) || TRUMP_CRYPTO(text) || /pump\.?fun|\$[A-Z]{2,10}\b/.test(text))) continue;
-    if (SPAM.test(text)) continue;
-    const norm = text.toLowerCase().replace(/https?:\S+/g, '').replace(/\s+/g, ' ').slice(0, 120);
-    if (texts.has(norm)) continue; texts.add(norm);
-    byUri.set(p.uri, {
-      uri: p.uri, text, time,
-      handle: p.author?.handle || '', name: p.author?.displayName || p.author?.handle || '',
-      avatar: safeUrl(p.author?.avatar), pic: safeUrl(p.embed?.images?.[0]?.thumb || p.embed?.media?.images?.[0]?.thumb || p.embed?.external?.thumb),
-      likes: p.likeCount || 0, reposts: p.repostCount || 0, replies: p.replyCount || 0,
-      isNew: !liveFirst,
-    });
-  }
-  // newest first, at most 3 posts per account so one shiller can't flood the feed
-  const sorted = [...byUri.values()].filter(p => isFresh(p.time)).sort((a, b) => b.time - a.time).filter(p => { const n = (perAuthor.get(p.handle) || 0) + 1; perAuthor.set(p.handle, n); return n <= 3; }).slice(0, 120);
-  const newCount = sorted.filter(p => p.isNew && !liveSeen.has(p.uri)).length;
-  sorted.forEach(p => liveSeen.add(p.uri));
-  if (newCount && ($('news').classList.contains('min') || newsTab !== 'live')) newsUnread += newCount;
-  livePosts = sorted; liveFirst = false; liveUpdated = Date.now();
-  // after it has shown, a post stops being NEW on the next refresh
-  setTimeout(() => livePosts.forEach(p => p.isNew = false), 25e3);
-  if (newsTab === 'live' || newsUnread) renderNews();
+// ---- live X tweets: the real tweets new pump.fun coins are being launched from ----
+// X no longer shows account timelines to logged-out visitors, but single tweets still embed for free.
+const tweetTime = id => { try { return Number((BigInt(id) >> 22n) + 1288834974657n); } catch { return 0; } };
+let liveTweets = new Map(); // url -> { url, id, handle, time, coins: [{ symbol, name, mint, text }], seen, isNew }
+try {
+  for (const t of JSON.parse(localStorage.getItem('live-tweets') || '[]')) if (isFresh(t.time)) liveTweets.set(t.url, { ...t, isNew: false });
+} catch {}
+const saveTweets = () => { try { localStorage.setItem('live-tweets', JSON.stringify([...liveTweets.values()].sort((a, b) => b.seen - a.seen).slice(0, 60))); } catch {} };
+function onCoinTweet(tok) {
+  const m = (tok.tweetUrl || '').match(/status\/(\d+)/); if (!m) return;
+  const time = tweetTime(m[1]);
+  if (!isFresh(time)) return; // only tweets posted in the last 24 hours
+  const tw = liveTweets.get(tok.tweetUrl) || { url: tok.tweetUrl, id: m[1], handle: tok.twitterHandle, time, coins: [] };
+  if (!tw.coins.some(c => c.mint === tok.mint)) tw.coins.unshift({ symbol: tok.symbol, name: tok.name, mint: tok.mint, text: `${tok.name} ${tok.symbol} ${tok.description || ''}` });
+  tw.coins = tw.coins.slice(0, 12);
+  tw.seen = Date.now(); tw.isNew = true;
+  liveTweets.set(tok.tweetUrl, tw); saveTweets();
+  if ($('news').classList.contains('min') || newsTab !== 'x') newsUnread++;
+  renderNews();
 }
 
-function postHtml(p) {
-  const url = `https://bsky.app/profile/${encodeURIComponent(p.handle)}/post/${encodeURIComponent(rkey(p.uri))}`;
-  return `<a class="post${p.isNew ? ' fresh' : ''}" href="${esc(url)}" target="_blank" rel="noopener">
-    ${p.avatar ? `<img class="av" loading="lazy" src="${esc(p.avatar)}" alt="">` : '<span class="av"></span>'}
-    <div class="pb">
-      <div class="who"><b>${esc(p.name)}</b><span>@${esc(p.handle)}</span><span class="tm" data-t="${p.time}">${ago(p.time)}</span></div>
-      <div class="tx">${esc(p.text)}</div>
-      ${p.pic ? `<img class="pic" loading="lazy" src="${esc(p.pic)}" alt="">` : ''}
-      <div class="eng"><span>💬 ${p.replies}</span><span>🔁 ${p.reposts}</span><span>♥ ${p.likes}</span></div>
-    </div></a>`;
+let twttrReady = null;
+function loadTwttr() {
+  if (!twttrReady) twttrReady = new Promise(res => {
+    const sc = document.createElement('script'); sc.async = true; sc.src = 'https://platform.twitter.com/widgets.js';
+    sc.onload = () => { const w = () => window.twttr?.widgets ? res(window.twttr) : setTimeout(w, 200); w(); };
+    sc.onerror = () => res(null);
+    document.head.appendChild(sc);
+  });
+  return twttrReady;
 }
+const tweetEls = new Map();
+function tweetCard(tw) {
+  let el = tweetEls.get(tw.url);
+  if (!el) {
+    el = document.createElement('div'); el.className = 'tw';
+    el.innerHTML = '<div class="twc"></div><div class="embed"><div class="ph">Loading tweet…</div></div>';
+    tweetEls.set(tw.url, el);
+    loadTwttr().then(tt => {
+      const box = el.querySelector('.embed');
+      if (!tt) { box.innerHTML = `<div class="ph"><a href="${esc(tw.url)}" target="_blank" rel="noopener">Open tweet on X</a></div>`; return; }
+      tt.widgets.createTweet(tw.id, box, { theme: 'dark', conversation: 'none', dnt: true, width: 340 }).then(node => {
+        const ph = box.querySelector('.ph'); if (ph) ph.remove();
+        if (!node) box.innerHTML = `<div class="ph">Tweet unavailable (deleted or private) · <a href="${esc(tw.url)}" target="_blank" rel="noopener">open on X</a></div>`;
+      });
+    });
+  }
+  el.classList.toggle('fresh', !!tw.isNew);
+  const n = tw.coins.length;
+  el.querySelector('.twc').innerHTML = `@${esc(tw.handle || '?')} · tweeted ${ago(tw.time)} ago${n > 1 ? ` <span class="cnt">${n} coins launched from it</span>` : ''} ` +
+    tw.coins.slice(0, 6).map(c => `<a class="coin" href="https://pump.fun/coin/${esc(c.mint)}" target="_blank" rel="noopener">$${esc(c.symbol)}</a>`).join('');
+  return el;
+}
+
 function renderNews() {
   $('newsTabs').innerHTML = NEWS_TABS.map(t => `<button class="tab${t.id === newsTab ? ' on' : ''}" data-tab="${t.id}">${t.label}</button>`).join('');
-  $('newsChips').hidden = newsTab === 'x';
   $('newsChips').innerHTML = NEWS_TOPICS.map(t => `<button class="chip${t.id === newsTopic ? ' on' : ''}" data-topic="${t.id}">${t.label}</button>`).join('');
   $('newsBadge').textContent = newsUnread ? newsUnread : '';
+  $('tweetList').hidden = newsTab !== 'x'; $('newsList').hidden = newsTab !== 'news';
   const topic = NEWS_TOPICS.find(t => t.id === newsTopic);
   const tm = t => t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '…';
   if (newsTab === 'x') {
-    const xs = tokens.filter(t => safeUrl(t.tweetUrl || t.twitter)).slice(0, 60);
-    $('newsList').innerHTML = xs.map(t => `<a class="item" href="${esc(t.tweetUrl || t.twitter)}" target="_blank" rel="noopener">
-        <div class="t">${t.twitterHandle ? '@' + esc(t.twitterHandle) : 'X link'} → new coin $${esc(t.symbol)}</div>
-        <div class="m">${t.tweetUrl ? 'tweet' : 'profile'} · ${ago(t.time)} ago${(tweetCounts.get(t.tweetUrl)?.count || 0) > 1 ? ` · ${tweetCounts.get(t.tweetUrl).count} coins from this tweet` : ''}</div></a>`).join('')
-      || '<div class="empty">No coins with X links yet. These are the tweets new coins launch from, live.</div>';
-    $('newsFoot').textContent = 'X links that new pump.fun coins were launched from';
-    return;
-  }
-  if (newsTab === 'live') {
-    const list = livePosts.filter(p => topic.re.test(p.text));
-    $('newsList').innerHTML = list.map(postHtml).join('')
-      || `<div class="empty">${liveErr ? 'Live posts couldn\'t load. Retrying…' : liveUpdated ? `No ${esc(topic.label)} posts in the last 24 hours` : 'Loading live posts…'}</div>`;
-    $('newsFoot').textContent = `${todayLabel()} · last 24 h only · ${list.length} posts from Bluesky (X can't be read for free) · checked ${tm(liveUpdated)} · every 30 s`;
+    for (const [u, tw] of liveTweets) if (!isFresh(tw.time)) { liveTweets.delete(u); tweetEls.get(u)?.remove(); tweetEls.delete(u); }
+    // newest activity first: a tweet jumps to the top when another coin launches from it
+    const list = [...liveTweets.values()].sort((a, b) => b.seen - a.seen).slice(0, 25);
+    const shown = list.filter(tw => topic.re.test(tw.coins.map(c => c.text).join(' ')));
+    const box = $('tweetList');
+    box.querySelector('.empty')?.remove();
+    const want = shown.map(tweetCard);
+    want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    while (box.children.length > want.length) box.lastChild.remove();
+    if (!want.length) box.insertAdjacentHTML('beforeend', `<div class="empty">Waiting for new coins launched from tweets posted today${newsTopic !== 'all' ? ` (${esc(topic.label)})` : ''}. They show up here live as real X tweets.</div>`);
+    $('newsFoot').textContent = `${todayLabel()} · real X tweets from the last 24 h that new pump.fun coins are launching from · ${shown.length} tweets · updates live`;
     return;
   }
   const list = newsItems.filter(it => topic.re.test(it.title));
@@ -684,12 +693,11 @@ function setNewsMin(min) {
 }
 $('newsHead').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNewsMin(!$('news').classList.contains('min')); } });
 $('newsChips').addEventListener('click', e => { const c = e.target.closest('[data-topic]'); if (c) { newsTopic = c.dataset.topic; renderNews(); } });
-$('newsTabs').addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { newsTab = c.dataset.tab; if (newsTab === 'live') newsUnread = 0; $('newsList').scrollTop = 0; renderNews(); } });
+$('newsTabs').addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { newsTab = c.dataset.tab; if (newsTab === 'x') newsUnread = 0; renderNews(); } });
 try { if (localStorage.getItem('news-min')) setNewsMin(true); else if (innerWidth < 700) setNewsMin(true); } catch {}
-renderNews(); loadLive(); loadNews();
-setInterval(loadLive, 30e3); setInterval(loadNews, 10 * 60e3);
-setInterval(() => { if (newsTab === 'x' && !$('news').classList.contains('min')) renderNews(); }, 15e3);
-setInterval(() => document.querySelectorAll('#news .tm').forEach(el => el.textContent = ago(+el.dataset.t)), 10e3);
+renderNews(); loadNews(); setInterval(loadNews, 10 * 60e3);
+// tweets stop being NEW after a minute; refresh the "tweeted X ago" labels
+setInterval(() => { let ch = false; for (const tw of liveTweets.values()) if (tw.isNew && Date.now() - tw.seen > 60e3) { tw.isNew = false; ch = true; } if (newsTab === 'x') renderNews(); }, 30e3);
 
 let rugTimer = null;
 function rugChanged() {
