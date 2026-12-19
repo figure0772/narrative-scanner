@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Narrative Scanner</title>
+<title>Sonder's Narrative Reader</title>
 <meta name="description" content="Live scanner that matches new pump.fun tokens against trending coins, keywords and X accounts.">
 <style>
   :root { --bg:#0d0f12; --panel:#15181d; --line:#252a31; --text:#e6e8eb; --dim:#8a919b; --green:#3ddc84; --amber:#f5b942; --blue:#5aa9ff; --pink:#ff6fae; }
@@ -49,6 +49,14 @@
   .btn.axiom { background:#f2f2f2; color:#000; }
   .btn.fomo { background:#ff5ca8; color:#fff; }
   #picker { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; padding:24px; text-align:center; }
+  #picker .brand { font-size:clamp(34px,7vw,64px); font-weight:800; line-height:1.05; margin:0; letter-spacing:-.02em;
+    background:linear-gradient(90deg,#fff,#ff5ca8); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #picker > * { opacity:0; animation:fadeUp .9s ease-out forwards; }
+  #picker > :nth-child(2) { animation-delay:.6s; }
+  #picker > :nth-child(3) { animation-delay:.9s; }
+  #picker > :nth-child(4) { animation-delay:1.2s; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
+  @media (prefers-reduced-motion: reduce) { #picker > * { animation:none; opacity:1; } }
   #picker h2 { font-size:clamp(28px,5vw,44px); line-height:1.05; margin:0; }
   #picker p { color:var(--dim); margin:0; font-size:16px; max-width:460px; }
   #picker .choices { display:flex; gap:16px; flex-wrap:wrap; justify-content:center; }
@@ -74,6 +82,7 @@
 </head>
 <body class="picking">
 <div id="picker">
+  <h1 class="brand">Sonder's Narrative Reader</h1>
   <h2>Where do you trade?</h2>
   <p>Pick a site. Every new coin will get a button that opens it there. You can switch any time.</p>
   <div class="choices">
@@ -82,7 +91,7 @@
   </div>
 </div>
 <header>
-  <h1>Narrative Scanner</h1>
+  <h1>Sonder's Narrative Reader</h1>
   <span class="site" title="Which site the coin buttons open"><button class="axiom" data-site="axiom">Axiom</button><button class="fomo" data-site="fomo">Fomo</button></span>
   <span><span class="dot" id="dot"></span><span id="status">connecting…</span></span>
   <span class="stat" id="counts"></span>
